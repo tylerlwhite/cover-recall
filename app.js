@@ -58,7 +58,7 @@ function rowsFromCsv(text, list) {
   const cAdd = col(F, /^added at$/i, /added/i, /date/i);
   const cRel = col(F, /release date/i, /release/i, /year/i);
   if (!cUri && !cImg && !cAUri) return null;
-  return p.data.map(r => ({ list, name: cName ? r[cName] : '', artist: cArt ? r[cArt] : '', album: cAlb ? r[cAlb] : '', img: cImg ? r[cImg] : '', uri: cUri ? r[cUri] : '', albumUri: cAUri ? r[cAUri] : '', added: cAdd ? r[cAdd] : '', rel: cRel ? r[cRel] : '' }));
+  return p.data.map(r => ({ list, name: cName ? r[cName] : '', artist: cArt ? String(r[cArt] || '').replace(/\s*;\s*/g, ', ') : '', album: cAlb ? r[cAlb] : '', img: cImg ? r[cImg] : '', uri: cUri ? r[cUri] : '', albumUri: cAUri ? r[cAUri] : '', added: cAdd ? r[cAdd] : '', rel: cRel ? r[cRel] : '' }));
 }
 function rowsFromJson(text, list) {
   let j; try { j = JSON.parse(text); } catch { return null; }
@@ -146,13 +146,14 @@ async function handleFiles(files) {
     if (historyAdded) { await kvSet('history', history); }
     if (!rows.length && !historyAdded) throw new Error('No songs found in that file.');
     if (rows.length) await fillMissingArt(rows);
+    const noArt = rows.filter(r => !small(r.img)).length;
     const n = mergeRows(rows);
     attachHistory();
     if (!tracks.length) { hideProg(); showProg(historyAdded ? `Listening history loaded (${historyAdded.toLocaleString()} plays). Now add your library export from Exportify.` : 'None of those songs had cover art I could find.', 0, ''); return; }
     await saveTracks();
     showApp(); indexCovers();
     const matched = history ? tracks.filter(t => t.h).length : 0;
-    note([n ? `Added ${n.toLocaleString()} songs.` : rows.length ? 'Those songs were already in your library.' : '', historyAdded ? `Listening history: ${historyAdded.toLocaleString()} plays, matched to ${matched.toLocaleString()} songs in your library.` : ''].filter(Boolean).join(' '));
+    note([rows.length ? `Read ${rows.length.toLocaleString()} rows.` : '', n ? `Added ${n.toLocaleString()} new songs.` : rows.length ? 'Those songs were already in your library.' : '', noArt ? `${noArt.toLocaleString()} had no cover art and were skipped.` : '', historyAdded ? `Listening history: ${historyAdded.toLocaleString()} plays, matched to ${matched.toLocaleString()} songs in your library.` : ''].filter(Boolean).join(' '));
     window.dispatchEvent(new Event('cr:library'));
   } catch (e) { console.error(e); showProg(e.message || String(e), 0, 'Try the zip from Exportify\'s "Export All" button.'); }
 }
@@ -400,7 +401,7 @@ $('clear').addEventListener('click', async () => {
   tracklists = (await kvGet('tracklists')) || {}; rebuildSiblings();
   lists = (await kvGet('lists')) || {}; history = (await kvGet('history')) || null;
   if (saved && saved.length) {
-    tracks = saved; tracks.forEach(t => byId.set(t.id, t)); attachHistory();
+    tracks = saved; tracks.forEach(t => { if (t.artist && t.artist.includes(';')) { t.artist = t.artist.replace(/\s*;\s*/g, ', '); t.albumKey = C.norm(t.artist.split(',')[0] + '|' + t.album); } byId.set(t.id, t); }); attachHistory();
     const embs = await embAll();
     for (const [k, v] of embs) { coverEmb.set(k, v.emb); coverColor.set(k, v.color); }
     showApp(); indexCovers();
