@@ -223,7 +223,7 @@ function updateStatus() {
   const imgSet = new Set(tracks.map(t => t.img).filter(Boolean)), covers = imgSet.size, ready = [...imgSet].filter(k => coverEmb.has(k)).length, noArt = tracks.filter(t => !t.img).length;
   const lists = new Set(tracks.flatMap(t => t.lists));
   $('stat').innerHTML = tracks.length ? `${tracks.length.toLocaleString()} songs · ${lists.size} lists<br>${ready.toLocaleString()} of ${covers.toLocaleString()} covers ready${noArt ? ` · ${noArt.toLocaleString()} songs waiting for art` : ''}` : '';
-  $('libText').textContent = tracks.length ? `${tracks.length.toLocaleString()} songs and albums from ${lists.size} lists (${[...lists].slice(0, 4).join(', ')}${lists.size > 4 ? '…' : ''}). Add another export any time: duplicates are merged.` : '';
+  $('stat').title = $('libText').textContent = tracks.length ? `${tracks.length.toLocaleString()} songs and albums from ${lists.size} lists (${[...lists].slice(0, 4).join(', ')}${lists.size > 4 ? '…' : ''}). Add another export any time: duplicates are merged.` : '';
   if (!modelReady && pending) return;
   if (pending > 0 || art.running) {
     const left = art.running ? art.total - art.done : 0, all = covers + left;
@@ -374,7 +374,7 @@ function fillPlaylistSelect() {
 function showProg(text, frac, sub) { $('prog').classList.add('on'); $('progText').textContent = text; $('progBar').style.width = Math.round(Math.max(0, Math.min(1, frac || 0)) * 100) + '%'; $('progSub').textContent = sub || ''; }
 function hideProg() { $('prog').classList.remove('on'); }
 function showApp() {
-  $('intro').classList.add('hide'); $('search').classList.add('on');
+  $('intro').classList.add('hide'); $('search').classList.add('on'); $('libActions').classList.remove('hide');
   fillPlaylistSelect(); updateStatus(); renderClues(); render();
   if (Object.keys(tracklists).length) $('tlText').textContent = `Tracklists found for ${Object.keys(tracklists).length.toLocaleString()} albums. Press to look up any new ones.`;
 }

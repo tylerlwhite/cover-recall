@@ -26,6 +26,8 @@ h1 span{color:var(--acc)}
 h2{font:700 18px/1.3 Inter,sans-serif;margin:0 0 6px}
 .tag{margin:6px 0 0;color:var(--mut);max-width:56ch}
 .stat{font-size:14px;color:var(--mut);text-align:right}
+.lib{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.libact{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 button,.btn,select{font:600 14px/1 Inter,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 16px;min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
 select{border-radius:10px;font-weight:500}
 button:hover,.btn:hover{border-color:var(--ink)}
@@ -148,7 +150,7 @@ textarea#copyFallback{width:100%;height:120px;font:13px/1.4 ui-monospace,monospa
 @media(max-width:760px){.cleanTop{grid-template-columns:minmax(0,1fr)}.ch{flex-direction:column;align-items:flex-start;gap:6px}}
 footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
 .hide{display:none!important}
-@media(max-width:760px){.intro{grid-template-columns:minmax(0,1fr)}.stack{max-width:280px;order:-1}.stat{text-align:left}}
+@media(max-width:760px){.intro{grid-template-columns:minmax(0,1fr)}.stack{max-width:280px;order:-1}.stat{text-align:left}.lib{align-items:flex-start}.libact{justify-content:flex-start}}
 @media(max-width:480px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.q{padding-left:14px;border-radius:18px}.q button{padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.cover,.bar i{transition:none}.cover:hover{transform:none}}
 </style>
@@ -160,7 +162,11 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-si
       <h1>Cover <span>Recall</span></h1>
       <p class="tag">Find the song you can picture but can't name. Describe the cover, when you saved it, a word from the title, how the name looked. Whatever you remember.</p>
     </div>
-    <div class="stat" id="stat"></div>
+    <div class="lib">
+      <div class="stat" id="stat"></div>
+      <div class="libact hide" id="libActions"><button id="addMore" type="button" class="chip">Add files</button><button id="clear" type="button" class="chip">Forget my library</button></div>
+      <p class="hide" id="libText"></p>
+    </div>
   </header>
 
   <nav class="tabs hide" id="tabs" role="tablist" aria-label="Sections">
@@ -223,11 +229,6 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-si
         <h2>Search other songs on the same albums</h2>
         <p id="tlText">Remember a word from a song but saved a different one from the same album? Look up the full tracklist of every album in your library. This sends album and artist names to Apple's iTunes search.</p>
         <button id="tlBtn" type="button">Look up tracklists</button>
-      </div>
-      <div class="box">
-        <h2>Your library</h2>
-        <p id="libText"></p>
-        <div class="row" style="margin:0"><button id="addMore" type="button">Add files</button><button id="clear" type="button">Forget my library</button></div>
       </div>
     </div>
   </section>
