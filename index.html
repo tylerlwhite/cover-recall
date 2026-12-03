@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cover Recall</title>
+<meta name="description" content="Find the song you can picture but can't name. Search your Spotify library by the cover, when you saved it, and whatever else you remember.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%222%22 y=%226%22 width=%2220%22 height=%2220%22 rx=%222%22 fill=%22%23e8412c%22/%3E%3Ccircle cx=%2221%22 cy=%2216%22 r=%229%22 fill=%22%23151515%22/%3E%3Ccircle cx=%2221%22 cy=%2216%22 r=%222.5%22 fill=%22%23e8412c%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful, confident record-shop crate digging; plain words.
+   IDEA: a record store bin — you describe what you remember, the right sleeve rises to the front.
+   PICTURE: the wall of real covers; before import, a fanned stack of sleeves and a record.
+   COLOUR and TYPE: off-white / near-black, sleeve red accent; Syne display + Inter body.
+   LAYOUT: title, a big memory box, the clues it understood, then the wall of covers. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#121214);--ink:light-dark(#151515,#f1efe9);--mut:light-dark(#6b6862,#a19e97);--line:light-dark(#e6e2da,#2c2c31);--card:light-dark(#fff,#1b1b1f);--soft:light-dark(#f2efe8,#202025);--acc:#e8412c;--acc-ink:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3.5vw,48px) max(4vw,16px)}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font:800 clamp(34px,5vw,52px)/1.02 Syne,Inter,sans-serif;margin:0;letter-spacing:-.01em}
+h1 span{color:var(--acc)}
+h2{font:700 18px/1.3 Inter,sans-serif;margin:0 0 6px}
+.tag{margin:6px 0 0;color:var(--mut);max-width:56ch}
+.stat{font-size:14px;color:var(--mut);text-align:right}
+button,.btn,select{font:600 14px/1 Inter,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 16px;min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+select{border-radius:10px;font-weight:500}
+button:hover,.btn:hover{border-color:var(--ink)}
+button.primary,.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.btn:focus-visible,.cover:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=month],input[type=number],input[type=text]{font:500 16px/1 Inter,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:0 10px;min-height:40px}
+input[type=number]{width:6.5em}
+/* onboarding */
+.intro{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;margin-top:clamp(24px,4vw,48px)}
+.steps{list-style:none;padding:0;margin:0 0 20px;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:0 0 18px 48px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--bg);font:700 15px/34px Inter,sans-serif;text-align:center}
+.steps b{display:block}
+.steps span{color:var(--mut);font-size:15px}
+.drop{border:2px dashed var(--line);border-radius:18px;padding:28px 20px;text-align:center;background:var(--card);transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--card))}
+.drop p{margin:10px 0 0;color:var(--mut);font-size:14px}
+.priv{font-size:14px;color:var(--mut);margin-top:14px}
+.stack{position:relative;aspect-ratio:1/1;max-width:440px;width:100%;justify-self:center}
+.sl{position:absolute;width:62%;aspect-ratio:1;border-radius:6px;box-shadow:0 18px 40px rgba(0,0,0,.18);overflow:hidden}
+.sl::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.22),transparent 45%)}
+.disc{position:absolute;width:58%;aspect-ratio:1;border-radius:50%;background:repeating-radial-gradient(#111 0 2px,#1d1d1d 2px 4px);top:20%;right:2%;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.disc::after{content:"";position:absolute;inset:36%;border-radius:50%;background:var(--acc)}
+/* progress */
+.prog{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:none}
+.prog.on{display:block}
+.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.prog small{color:var(--mut)}
+/* search */
+.search{margin-top:clamp(20px,3vw,36px);display:none}
+.search.on{display:block}
+.q{display:flex;gap:10px;align-items:flex-end;background:var(--card);border:2px solid var(--ink);border-radius:22px;padding:8px 8px 8px 20px}
+.q textarea{flex:1;border:0;background:transparent;color:var(--ink);font:500 clamp(17px,2vw,20px)/1.4 Inter,sans-serif;padding:8px 0;outline:none;resize:none;min-height:2.9em;max-height:9em}
+.q textarea::placeholder{color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.row .lab{font-size:13px;color:var(--mut);margin-right:4px}
+.chip{min-height:34px;font-weight:500;font-size:13px;padding:6px 12px;line-height:1.25;text-align:left}
+.clues{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.clue{display:inline-flex;align-items:center;gap:4px;border-radius:999px;background:var(--soft);border:1px solid var(--line);font-size:13px;padding:3px 4px 3px 12px;max-width:100%}
+.clue b{font-weight:600;color:var(--mut);margin-right:2px;white-space:nowrap}
+.clue span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clue button{min-height:28px;height:28px;padding:0 9px;border:0;background:transparent;font-size:13px;border-radius:999px}
+.clue button:hover{background:var(--line)}
+.clue.off{background:transparent;border-style:dashed;color:var(--mut);padding-right:12px}
+details.refine{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+details.refine summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--mut);min-height:32px;display:flex;align-items:center}
+.ref{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 24px;margin-top:10px}
+.ref label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+.ref .pair{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sw{width:32px;height:32px;min-height:32px;padding:0;border-radius:50%;border:2px solid var(--line)}
+.sw[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px var(--bg) inset}
+.note{font-size:14px;color:var(--mut);margin:18px 0 0}
+/* grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:clamp(16px,2vw,24px);margin-top:16px}
+.card{display:flex;flex-direction:column;gap:7px}
+.cover{position:relative;display:block;aspect-ratio:1;border-radius:6px;overflow:hidden;background:var(--line);box-shadow:0 8px 22px rgba(0,0,0,.14);transition:transform .15s}
+.cover:hover{transform:translateY(-3px)}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.rk{position:absolute;left:8px;top:8px;background:var(--acc);color:#fff;font:700 12px/22px Inter,sans-serif;min-width:22px;height:22px;border-radius:11px;text-align:center;padding:0 6px}
+.meta{font-size:14px;line-height:1.35}
+.meta b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta span{color:var(--mut);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta small{display:block;color:var(--mut);font-size:12px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.why{display:flex;flex-wrap:wrap;gap:4px}
+.why i{font-style:normal;font-size:11px;line-height:1;padding:4px 7px;border-radius:99px;background:color-mix(in srgb,var(--acc) 12%,var(--card));color:var(--ink)}
+.sim{align-self:flex-start;min-height:30px;font-size:12px;padding:0 11px}
+.empty{color:var(--mut);padding:40px 0;text-align:center;grid-column:1/-1}
+.extra{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.box p{margin:0 0 12px;color:var(--mut);font-size:14px}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
+.hide{display:none!important}
+@media(max-width:760px){.intro{grid-template-columns:minmax(0,1fr)}.stack{max-width:280px;order:-1}.stat{text-align:left}}
+@media(max-width:480px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.q{padding-left:14px;border-radius:18px}.q button{padding:0 12px}}
+@media(prefers-reduced-motion:reduce){.cover,.bar i{transition:none}.cover:hover{transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Cover <span>Recall</span></h1>
+      <p class="tag">Find the song you can picture but can't name. Describe the cover, when you saved it, a word from the title, how the name looked. Whatever you remember.</p>
+    </div>
+    <div class="stat" id="stat"></div>
+  </header>
+
+  <section class="intro" id="intro">
+    <div>
+      <ol class="steps">
+        <li><b>Export your Spotify library</b><span>Open <a href="https://exportify.app/" target="_blank" rel="noopener">exportify.app</a>, log in with Spotify, and click <b style="display:inline">Export All</b>. You get one zip with your liked songs, saved albums and every playlist.</span></li>
+        <li><b>Drop the zip here</b><span>Single CSV files work too, and so does a Spotify data download (YourLibrary.json).</span></li>
+        <li><b>Let it look at your covers once</b><span>The first time, it downloads a ~150 MB image model and studies each cover. After that, it opens instantly.</span></li>
+      </ol>
+      <div class="drop" id="drop">
+        <button class="primary" id="pick" type="button">Choose file</button>
+        <input type="file" id="file" accept=".zip,.csv,.json,application/zip,text/csv,application/json" multiple hidden>
+        <p>or drag and drop spotify_playlists.zip here</p>
+      </div>
+      <p class="priv">Private by design: your library, the covers and the AI model all stay in your browser. Nothing is uploaded.</p>
+    </div>
+    <div class="stack" aria-hidden="true">
+      <div class="disc"></div>
+      <div class="sl" style="left:4%;top:30%;transform:rotate(-9deg);background:linear-gradient(160deg,#f2b134,#e8412c)"></div>
+      <div class="sl" style="left:16%;top:14%;transform:rotate(4deg);background:radial-gradient(circle at 30% 35%,#9be7ff 0 18%,transparent 19%),linear-gradient(200deg,#1f3b73,#0d1630)"></div>
+      <div class="sl" style="left:26%;top:2%;transform:rotate(-2deg);background:#f5d33f"><div style="position:absolute;left:12%;top:10%;width:70%;height:46%;background:linear-gradient(120deg,#3a3633,#8a7f78);clip-path:polygon(0 0,100% 0,100% 80%,70% 100%,40% 55%,0 70%)"></div></div>
+    </div>
+  </section>
+
+  <div class="prog" id="prog" role="status" aria-live="polite">
+    <div id="progText">Starting…</div>
+    <div class="bar"><i id="progBar"></i></div>
+    <small id="progSub"></small>
+  </div>
+
+  <section class="search" id="search">
+    <form class="q" id="qform" role="search">
+      <textarea id="q" rows="2" autocomplete="off" aria-label="Describe what you remember about the song" placeholder="Bright yellow cover with a cut-out photo of a man. Saved sometime in 2024, I think in a playlist. The word whale comes to mind…"></textarea>
+      <button class="primary" type="submit">Find it</button>
+    </form>
+    <div class="row" id="examples"><span class="lab">Try</span></div>
+    <div class="clues" id="clues" aria-live="polite"></div>
+    <details class="refine" id="refine">
+      <summary>Refine by hand</summary>
+      <div class="ref">
+        <div><label for="addFrom">Saved between</label><div class="pair"><input type="month" id="addFrom"> <span>and</span> <input type="month" id="addTo"></div></div>
+        <div><label for="relFrom">Released between</label><div class="pair"><input type="number" id="relFrom" min="1900" max="2100" placeholder="1980"> <span>and</span> <input type="number" id="relTo" min="1900" max="2100" placeholder="1989"></div></div>
+        <div><label for="words">Words in the title, artist or album</label><input type="text" id="words" placeholder="whale, strawberry" style="width:100%"></div>
+        <div><label for="shape">Artist name</label><select id="shape"><option value="">Anything</option><option value="1">One word</option><option value="2">Two words</option><option value="short">Short</option><option value="short2">Short, two words</option><option value="long">Long</option></select></div>
+        <div><label for="plist">Playlist</label><select id="plist"><option value="">Anywhere in my library</option><option value="*">In any playlist</option></select></div>
+        <div><label>Mostly this colour</label><div class="pair" id="colors"></div></div>
+      </div>
+    </details>
+    <p class="note" id="note"></p>
+    <div class="grid" id="grid"></div>
+    <div class="row" style="justify-content:center;margin-top:20px"><button id="moreBtn" class="hide" type="button">Show more</button></div>
+
+    <div class="extra">
+      <div class="box">
+        <h2>Search other songs on the same albums</h2>
+        <p id="tlText">Remember a word from a song but saved a different one from the same album? Look up the full tracklist of every album in your library. This sends album and artist names to Apple's iTunes search.</p>
+        <button id="tlBtn" type="button">Look up tracklists</button>
+      </div>
+      <div class="box">
+        <h2>Your library</h2>
+        <p id="libText"></p>
+        <div class="row" style="margin:0"><button id="addMore" type="button">Add files</button><button id="clear" type="button">Forget my library</button></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Cover matching by <a href="https://openai.com/index/clip/" target="_blank" rel="noopener">CLIP</a>, running in your browser with Transformers.js. Not affiliated with Spotify or Apple.</span>
+    <span><a href="https://github.com/tylerlwhite/cover-recall" target="_blank" rel="noopener">Source</a></span>
+  </footer>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
