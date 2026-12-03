@@ -97,6 +97,54 @@ details.refine summary{cursor:pointer;font-size:14px;font-weight:600;color:var(-
 .extra{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
 .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .box p{margin:0 0 12px;color:var(--mut);font-size:14px}
+/* tabs + clean up */
+.tabs{display:flex;gap:6px;margin-top:22px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-radius:0;background:transparent;font:600 15px/1 Inter,sans-serif;padding:0 14px;min-height:44px;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc)}
+.clean{margin-top:clamp(20px,3vw,32px)}
+.cleanTop{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+.cleanTop h2{font:800 clamp(24px,3vw,32px)/1.1 Syne,Inter,sans-serif;margin:0 0 8px}
+.cleanTop .box h2{font:700 18px/1.3 Inter,sans-serif;margin:0 0 6px}
+button:disabled{opacity:.5;cursor:default}
+.cleanTop>div>p{color:var(--mut);margin:0 0 10px;max-width:60ch}
+.box ol{margin:8px 0 12px;padding-left:20px;font-size:14px}
+.box ol li{margin-bottom:6px}
+code{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px;overflow-wrap:anywhere}
+.cs{border:1px solid var(--line);border-radius:14px;background:var(--card);margin-top:12px;overflow:hidden}
+.cs.none{opacity:.65}
+.ch{width:100%;border:0;border-radius:0;background:transparent;display:flex;justify-content:space-between;gap:16px;text-align:left;padding:16px 18px;min-height:64px;align-items:center}
+.ch b{display:block;font-size:16px}.ch small{display:block;color:var(--mut);font-weight:400;font-size:13px;line-height:1.4;margin-top:3px;max-width:75ch}
+.cn{flex:none;font-size:13px;color:var(--mut);font-weight:500}
+.cb{border-top:1px solid var(--line);padding:6px 18px 14px;max-height:70vh;overflow:auto}
+.grp{padding:10px 0;border-bottom:1px solid var(--line)}.grp:last-child{border-bottom:0}
+.gh{display:flex;gap:10px;align-items:center}.gh img{width:44px;height:44px;border-radius:4px}
+.gh b{display:block}.gh small{color:var(--mut);font-size:13px}
+.gb{margin-left:auto;display:flex;gap:6px}.gb.top{margin:8px 0}
+.mini{min-height:30px;font-size:12px;padding:0 10px}
+.cb ul{list-style:none;margin:6px 0 0;padding:0}
+.cb li{display:flex;align-items:center;gap:10px;padding:4px 0}
+.ck{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex:none;cursor:pointer}
+.ck input{width:20px;height:20px;accent-color:var(--acc);cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tl{display:flex;align-items:center;gap:10px;min-width:0}
+.tl img{width:36px;height:36px;border-radius:3px;flex:none}
+.tl b{display:block;font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl small{display:block;color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl span{min-width:0}
+.pli{width:36px;height:36px;border-radius:4px;background:var(--soft);display:grid;place-items:center;flex:none;font-size:18px}
+.keep{font-size:13px;color:var(--mut);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hint{font-size:13px;color:var(--mut)}
+.cleanBar{position:sticky;bottom:12px;margin-top:16px;background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 12px 12px 18px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:5}
+.cleanBar span{font-size:14px}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:20}
+.dlg>div{background:var(--card);color:var(--ink);border-radius:18px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:22px}
+.dlg h2{font:800 24px/1.1 Syne,Inter,sans-serif;margin:0 0 10px;outline:none}
+.dlg ul,.dlg ol{padding-left:20px;font-size:14px}
+.dlg li{margin-bottom:6px}
+#applyLog{list-style:none;padding:0;font-size:14px;max-height:220px;overflow:auto}
+#applyLog li{padding:3px 0}#applyLog .ok::before{content:"✓ ";color:#2f9e44}#applyLog .warn{color:#b8860b}#applyLog .err{color:var(--acc)}
+textarea#copyFallback{width:100%;height:120px;font:13px/1.4 ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+@media(max-width:760px){.cleanTop{grid-template-columns:minmax(0,1fr)}.ch{flex-direction:column;align-items:flex-start;gap:6px}}
 footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
 .hide{display:none!important}
 @media(max-width:760px){.intro{grid-template-columns:minmax(0,1fr)}.stack{max-width:280px;order:-1}.stat{text-align:left}}
@@ -114,11 +162,16 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-si
     <div class="stat" id="stat"></div>
   </header>
 
+  <nav class="tabs hide" id="tabs" role="tablist" aria-label="Sections">
+    <button type="button" role="tab" id="tabFind" aria-selected="true">Find a song</button>
+    <button type="button" role="tab" id="tabClean" aria-selected="false">Clean up my library</button>
+  </nav>
+
   <section class="intro" id="intro">
     <div>
       <ol class="steps">
         <li><b>Export your Spotify library</b><span>Open <a href="https://exportify.app/" target="_blank" rel="noopener">exportify.app</a>, log in with Spotify, and click <b style="display:inline">Export All</b>. You get one zip with your liked songs, saved albums and every playlist.</span></li>
-        <li><b>Drop the zip here</b><span>Single CSV files work too, and so does a Spotify data download (YourLibrary.json).</span></li>
+        <li><b>Drop the zip here</b><span>Single CSV files work too. Add your Spotify listening history any time to see play counts and skips.</span></li>
         <li><b>Let it look at your covers once</b><span>The first time, it downloads a ~150 MB image model and studies each cover. After that, it opens instantly.</span></li>
       </ol>
       <div class="drop" id="drop">
@@ -178,6 +231,51 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-si
     </div>
   </section>
 
+
+  <section class="clean hide" id="cleanup">
+    <div class="cleanTop">
+      <div>
+        <h2>Tidy up your library</h2>
+        <p>Suggestions from your export: whole albums you liked by accident, duplicate songs, playlist clutter, and (with your listening history) songs you skip or never play. Nothing changes until you review it and press apply. A backup playlist of everything removed is saved first.</p>
+        <div class="box hide" id="histBox"><h2>Add your listening history</h2><p>See which liked songs you skip or haven't played in years. Request it at <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener">spotify.com/account/privacy</a>: tick <b>Extended streaming history</b>. Spotify emails it within about 30 days. Drop the zip here when it arrives.</p><button type="button" id="histPick">Add listening history</button></div>
+        <p class="hint hide" id="histDone"></p>
+      </div>
+      <div class="box">
+        <div id="spSetup">
+          <h2>Connect your Spotify (optional)</h2>
+          <p>To apply changes in one click, make your own free Spotify developer app. Spotify only lets each app have a few users, so everyone uses their own. Needs Premium. Takes about 5 minutes. Without it, you get step-by-step instructions to do it by hand.</p>
+          <ol>
+            <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer dashboard</a>, log in, and press <b>Create app</b>.</li>
+            <li>Name it anything (e.g. “My clean up”). For <b>Redirect URI</b>, paste <code id="redirectUri"></code> <button type="button" class="mini" id="copyRedirect">Copy</button> and tick <b>Web API</b>. Save.</li>
+            <li>Open the app's <b>Settings</b>, copy the <b>Client ID</b>, and paste it here:</li>
+          </ol>
+          <div class="row" style="margin:0"><input type="text" id="clientId" placeholder="Client ID" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px"><button type="button" class="primary" id="spConnect">Connect</button></div>
+        </div>
+        <div id="spOn" class="hide"><h2>Spotify connected</h2><p id="spWho"></p><button type="button" id="spOff">Disconnect</button></div>
+        <p class="hint" id="spMsg" role="alert"></p>
+      </div>
+    </div>
+    <div id="cleanList"></div>
+    <div class="cleanBar hide" id="cleanBar"><span id="cleanSum"></span><button type="button" class="primary" id="applyBtn">Review and apply…</button></div>
+  </section>
+
+  <div class="dlg hide" id="applyDlg" role="dialog" aria-modal="true" aria-labelledby="applyTitle">
+    <div>
+      <h2 id="applyTitle" tabindex="-1">Apply these changes</h2>
+      <ul id="applyList"></ul>
+      <div id="applyAuto">
+        <p class="hint">First, a private backup playlist with every removed song is saved to your account. Deleted playlists can be restored for 90 days at spotify.com/account/recover-playlists.</p>
+        <div class="row"><button type="button" class="primary" id="applyGo">Apply in Spotify</button><span class="hint" id="applyProg"></span></div>
+        <ul id="applyLog"></ul>
+      </div>
+      <div id="applyManual">
+        <p class="hint">Not connected to Spotify, so here's how to do it by hand in the Spotify desktop app. Or connect your own developer app (box above) to do it in one click.</p>
+        <ol id="manualSteps"></ol>
+        <textarea id="copyFallback" class="hide" readonly aria-label="Song links to copy"></textarea>
+      </div>
+      <div class="row" style="justify-content:flex-end"><button type="button" id="applyClose">Close</button></div>
+    </div>
+  </div>
   <footer>
     <span>Cover matching by <a href="https://openai.com/index/clip/" target="_blank" rel="noopener">CLIP</a>, running in your browser with Transformers.js. Not affiliated with Spotify or Apple.</span>
     <span><a href="https://github.com/tylerlwhite/cover-recall" target="_blank" rel="noopener">Source</a></span>
@@ -187,5 +285,6 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-si
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
+<script src="clean.js"></script>
 </body>
 </html>

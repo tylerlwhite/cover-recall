@@ -36,6 +36,8 @@ let tracks = [];                 // {id,name,artist,album,albumKey,img,url,album
 const byId = new Map();
 const coverEmb = new Map(), coverColor = new Map(), coverFail = new Set(), queued = new Set();
 let siblings = new Map(), tracklists = {};
+let lists = {};                  // name -> {rows, last}
+let history = null;              // aggregated listening history
 let clues = C.parseQuery(''), vec = null, simImg = null, shown = PAGE;
 
 // ---------- import ----------
@@ -66,19 +68,32 @@ function rowsFromJson(text, list) {
     return { list, name: tr.name || tr.track || tr.trackName || tr.master_metadata_track_name || '', artist: tr.artist || tr.artistName || tr.master_metadata_album_artist_name || (tr.artists || []).map(a => a.name).join(', '), album: tr.album?.name || tr.album || tr.albumName || tr.master_metadata_album_album_name || '', img: tr.album?.images?.[0]?.url || '', uri: tr.uri || tr.trackUri || tr.spotify_track_uri || '', albumUri: tr.album?.uri || '', added: t.added_at || '', rel: tr.album?.release_date || '' };
   });
 }
+let historyAdded = 0;
+function readText(name, text) {
+  if (/\.json$/i.test(name) || /^\s*[\[{]/.test(text)) {
+    let j; try { j = JSON.parse(text); } catch { return null; }
+    if (C.historyKind(j)) { history = history || { byUri: {}, byName: {} }; historyAdded += C.addHistory(history, j); return []; }
+    if (/StreamingHistory|endsong|Streaming_History/i.test(name)) return [];
+    if (!Array.isArray(j) && !j.tracks && !j.items) return /\.json$/i.test(name) ? [] : null; // other files in a Spotify data zip
+    return rowsFromJson(text, 'Liked Songs');
+  }
+  const list = listName(name), r = rowsFromCsv(text, list);
+  if (r) { const last = r.reduce((m, x) => Math.max(m, C.parseDateMs(x.added) ?? -Infinity), -Infinity); lists[list] = { rows: r.length, last: isFinite(last) ? last : (lists[list]?.last ?? null) }; }
+  return r;
+}
 async function readFile(f) {
   if (/\.zip$/i.test(f.name) || f.type.includes('zip')) {
     const zip = await JSZip.loadAsync(f); let rows = [];
-    for (const e of Object.values(zip.files)) {
-      if (e.dir || !/\.(csv|json)$/i.test(e.name) || /__MACOSX/.test(e.name)) continue;
-      const text = await e.async('string');
-      const r = /\.json$/i.test(e.name) ? rowsFromJson(text, 'Liked Songs') : rowsFromCsv(text, listName(e.name));
+    const entries = Object.values(zip.files).filter(e => !e.dir && /\.(csv|json)$/i.test(e.name) && !/__MACOSX/.test(e.name));
+    let i = 0;
+    for (const e of entries) {
+      showProg('Reading your export…', ++i / entries.length, e.name.split('/').pop());
+      const r = readText(e.name, await e.async('string'));
       if (r) rows = rows.concat(r);
     }
     return rows;
   }
-  const text = await f.text();
-  const r = (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(text)) ? rowsFromJson(text, 'Liked Songs') : rowsFromCsv(text, listName(f.name));
+  const r = readText(f.name, await f.text());
   if (!r) throw new Error(`${f.name} doesn't look like a Spotify export.`);
   return r;
 }
@@ -100,7 +115,7 @@ async function fillMissingArt(rows) {
   await kvSet('oembed', cache);
 }
 function mergeRows(rows) {
-  let added = 0;
+  let added = 0; const seenIn = new Map();
   for (const r of rows) {
     const img = small(r.img); if (!img) continue;
     const isAlbum = !r.uri && r.albumUri;
@@ -111,27 +126,34 @@ function mergeRows(rows) {
       byId.set(id, t); tracks.push(t); added++;
     }
     const a = C.parseDateMs(r.added);
+    const sk = r.list + '\u0000' + id; const cnt = (seenIn.get(sk) || 0) + 1; seenIn.set(sk, cnt);
+    if (cnt > 1) { t.dup = t.dup || {}; t.dup[r.list] = Math.max(t.dup[r.list] || 1, cnt); }
     if (r.list && !t.lists.includes(r.list)) t.lists.push(r.list);
     if (a != null) { t.adds[r.list] = Math.min(t.adds[r.list] ?? Infinity, a); t.added = Math.min(t.added ?? Infinity, a); }
     if (t.rel == null) t.rel = C.parseDateMs(r.rel);
   }
   return added;
 }
-const saveTracks = () => kvSet('tracks', tracks);
+const saveTracks = () => Promise.all([kvSet('tracks', tracks.map(({ h, ...t }) => t)), kvSet('lists', lists)]);
+function attachHistory() { if (history) for (const t of tracks) t.h = C.historyFor(history, t); }
 
 async function handleFiles(files) {
   if (!files.length) return;
   try {
     showProg('Reading your export…', 0, '');
-    let rows = [];
+    let rows = []; historyAdded = 0;
     for (const f of files) rows = rows.concat(await readFile(f));
-    if (!rows.length) throw new Error('No songs found in that file.');
-    await fillMissingArt(rows);
+    if (historyAdded) { await kvSet('history', history); }
+    if (!rows.length && !historyAdded) throw new Error('No songs found in that file.');
+    if (rows.length) await fillMissingArt(rows);
     const n = mergeRows(rows);
-    if (!tracks.length) throw new Error('None of those songs had cover art I could find.');
+    attachHistory();
+    if (!tracks.length) { hideProg(); showProg(historyAdded ? `Listening history loaded (${historyAdded.toLocaleString()} plays). Now add your library export from Exportify.` : 'None of those songs had cover art I could find.', 0, ''); return; }
     await saveTracks();
     showApp(); indexCovers();
-    note(n ? `Added ${n.toLocaleString()} songs.` : 'Those songs were already in your library.');
+    const matched = history ? tracks.filter(t => t.h).length : 0;
+    note([n ? `Added ${n.toLocaleString()} songs.` : rows.length ? 'Those songs were already in your library.' : '', historyAdded ? `Listening history: ${historyAdded.toLocaleString()} plays, matched to ${matched.toLocaleString()} songs in your library.` : ''].filter(Boolean).join(' '));
+    window.dispatchEvent(new Event('cr:library'));
   } catch (e) { console.error(e); showProg(e.message || String(e), 0, 'Try the zip from Exportify\'s "Export All" button.'); }
 }
 
@@ -239,7 +261,9 @@ function renderClues() {
   clues.colors.forEach((c, i) => chip('color:' + i, 'Colour', c));
   if (clues.mono) chip('mono', 'Colour', 'black and white');
   if (clues.added) chip('added', 'Saved', C.fmtRange(clues.added), `<button type="button" data-swap="added" title="Treat as release date">↔ release</button>`);
-  if (clues.released) chip('released', 'Released', C.fmtRange(clues.released), `<button type="button" data-swap="released" title="Treat as date saved">↔ saved</button>`);
+  if (clues.released) chip('released', 'Released', C.fmtRange(clues.released), `<button type="button" data-swap="released" title="Treat as when you listened">↔ listened</button>`);
+  if (clues.played) chip('played', history ? 'Listened' : 'Listened (as date saved)', C.fmtRange(clues.played), `<button type="button" data-swap="played" title="Treat as date saved">↔ saved</button>`);
+  if (clues.heavy) chip('heavy', 'Played', 'a lot');
   clues.words.forEach((w, i) => chip('word:' + i, w.field === 'any' ? 'Word' : w.field === 'title' ? 'Word in title' : w.field === 'artist' ? 'Artist name has' : 'Album name has', w.term));
   clues.initials.forEach((w, i) => chip('ini:' + i, (w.field === 'any' ? 'Title or artist' : w.field === 'title' ? 'Title' : w.field === 'album' ? 'Album' : 'Artist') + ' starts with', w.letter.toUpperCase()));
   if (clues.shape) { const s = clues.shape; chip('shape', 'Artist name', [s.short && 'short', s.long && 'long', s.initials && 'initials', s.words && s.words.join(' or ') + (s.words.length === 1 && s.words[0] === 1 ? ' word' : ' words')].filter(Boolean).join(', ')); }
@@ -259,7 +283,7 @@ function render() {
       .sort((a, b) => b.sc - a.sc).filter(x => !seen.has(x.t.img) && seen.add(x.t.img));
     ranked = list;
   } else {
-    ranked = C.rank(tracks, clues, { coverEmb, coverColor, vec, siblings });
+    ranked = C.rank(tracks, clues, { coverEmb, coverColor, vec, siblings, hasHistory: !!history });
     list = ranked || tracks.slice().sort((a, b) => (b.added || 0) - (a.added || 0)).map(t => ({ t, why: [] }));
   }
   if (!list.length) { g.innerHTML = '<div class="empty">No songs yet.</div>'; $('moreBtn').classList.add('hide'); return; }
@@ -268,8 +292,9 @@ function render() {
     const lists = t.lists.filter(l => l !== 'Liked Songs');
     const saved = t.added != null ? 'Saved ' + C.fmtMonth(t.added) : '';
     const where = [t.lists.includes('Liked Songs') ? 'Liked' : '', ...lists].filter(Boolean).join(', ');
+    const playInfo = t.h ? `Played ${t.h.p}×${t.h.p ? ', last ' + C.fmtMonth(t.h.l) : ''}${t.h.s >= 3 ? `, skipped ${t.h.s}×` : ''}` : (history ? 'Never played' : '');
     return `<div class="card"><a class="cover" href="${esc(t.url || t.albumUrl || '#')}" target="_blank" rel="noopener" title="Open in Spotify"><img loading="lazy" src="${esc(t.img)}" alt="Cover of ${esc(t.album)}">${ranked && i < 3 ? `<span class="rk">${i + 1}</span>` : ''}</a>
-      <div class="meta"><b title="${esc(t.name)}">${esc(t.name)}</b><span title="${esc(t.artist)}">${esc(t.artist)}</span><span title="${esc(t.album)}">${t.isAlbum ? 'Album' : esc(t.album)}${year ? ' · ' + year : ''}</span><small title="${esc(where)}">${esc([saved, where].filter(Boolean).join(' · '))}</small></div>
+      <div class="meta"><b title="${esc(t.name)}">${esc(t.name)}</b><span title="${esc(t.artist)}">${esc(t.artist)}</span><span title="${esc(t.album)}">${t.isAlbum ? 'Album' : esc(t.album)}${year ? ' · ' + year : ''}</span><small title="${esc(where)}">${esc([saved, where].filter(Boolean).join(' · '))}</small>${playInfo ? `<small>${esc(playInfo)}</small>` : ''}</div>
       ${x.why && x.why.length ? `<div class="why">${x.why.slice(0, 5).map(w => `<i>${esc(w[1])}</i>`).join('')}</div>` : ''}
       ${coverEmb.has(t.img) ? `<button class="chip sim" type="button" data-sim="${esc(t.img)}">More covers like this</button>` : ''}</div>`;
   }).join('');
@@ -328,7 +353,7 @@ $('q').addEventListener('input', e => { e.target.style.height = 'auto'; e.target
 $('examples').addEventListener('click', e => { const b = e.target.closest('[data-ex]'); if (b) { $('q').value = b.dataset.ex; search(false); } });
 $('clues').addEventListener('click', e => {
   const rm = e.target.closest('[data-rm]'), sw = e.target.closest('[data-swap]');
-  if (sw) { const k = sw.dataset.swap, o = k === 'added' ? 'released' : 'added'; clues[o] = clues[k]; clues[k] = null; }
+  if (sw) { const k = sw.dataset.swap, o = { added: 'released', released: 'played', played: 'added' }[k]; clues[o] = C.intersect(clues[o], clues[k]); clues[k] = null; }
   else if (rm) {
     const [k, i] = rm.dataset.rm.split(':');
     if (k === 'visual') { clues.visual = ''; vec = null; }
@@ -337,6 +362,7 @@ $('clues').addEventListener('click', e => {
     else if (k === 'ini') clues.initials.splice(+i, 1);
     else if (k === 'playlist') { clues.playlist = null; clues.wantsPlaylist = false; }
     else if (k === 'mono') clues.mono = false;
+    else if (k === 'heavy') clues.heavy = false;
     else clues[k] = null;
   } else return;
   shown = PAGE; syncRefine(); renderClues(); render();
@@ -372,11 +398,22 @@ $('clear').addEventListener('click', async () => {
     if (lib && lib.length) saved = lib.flatMap(c => (c.tracks.length ? c.tracks : [{ name: c.album, url: c.albumUrl }]).map(t => ({ id: t.url || C.norm(t.name + c.album), name: t.name, artist: t.artist || c.artist, album: c.album, albumKey: C.norm((c.artist || '').split(',')[0] + '|' + c.album), img: c.img, url: t.url, albumUrl: c.albumUrl, added: null, rel: null, lists: ['Liked Songs'], adds: {} })));
   }
   tracklists = (await kvGet('tracklists')) || {}; rebuildSiblings();
+  lists = (await kvGet('lists')) || {}; history = (await kvGet('history')) || null;
   if (saved && saved.length) {
-    tracks = saved; tracks.forEach(t => byId.set(t.id, t));
+    tracks = saved; tracks.forEach(t => byId.set(t.id, t)); attachHistory();
     const embs = await embAll();
     for (const [k, v] of embs) { coverEmb.set(k, v.emb); coverColor.set(k, v.color); }
     showApp(); indexCovers();
+    window.dispatchEvent(new Event('cr:library'));
   }
 })();
+
+// shared with clean.js
+window.CR = {
+  get tracks() { return tracks; }, get lists() { return lists; }, get history() { return history; },
+  esc, kvGet, kvSet, showProg, hideProg, saveTracks, render: () => render(), updateStatus: () => updateStatus(),
+  removeFromList(ids, list) { const s = new Set(ids); for (const t of tracks) if (s.has(t.id)) { t.lists = t.lists.filter(l => l !== list); if (t.dup) delete t.dup[list]; delete t.adds[list]; } tracks = tracks.filter(t => t.lists.length); byId.clear(); tracks.forEach(t => byId.set(t.id, t)); },
+  dropList(name) { delete lists[name]; this.removeFromList(tracks.filter(t => t.lists.includes(name)).map(t => t.id), name); },
+  addToList(ids, list) { const s = new Set(ids); for (const t of tracks) if (s.has(t.id) && !t.lists.includes(list)) t.lists.push(list); },
+};
 }

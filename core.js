@@ -87,7 +87,9 @@
   }
 
   // ---------- query parsing ----------
-  const ADDED_CUE = /\b(saved?|saving|added?|adding|liked?|found|discovered?|listen(ed|ing)?|heard|hearing|playlist|when i|back when|i was|got into|shazam)/;
+  const ADDED_CUE = /\b(saved?|saving|added?|adding|liked?|found|discovered?|playlist|got into|shazam)/;
+  const LISTEN_CUE = /\b(listen(ed|ing)?|heard|hearing|playing|played|on repeat|obsessed|bump(ed|ing)?|blast(ed|ing)?|when i|back when|i was)\b/;
+  const HEAVY_CUE = /\b(a lot|on repeat|all the time|constantly|obsessed|so much|nonstop|every day|over and over)\b/;
   const RELEASE_CUE = /\b(released?|came out|come out|era|sounds?|sounded|sounding|recorded|old|vintage|throwback|from the|song is from|track is from|made in|decade)\b/;
   const VISUAL_CUE = /\b(cover|covers|album art|artwork|art|image|images|photo|photos|photograph|picture|painting|painted|drawing|drawn|illustrat\w*|cartoon|background|collage|collaged|cut ?out|portrait|face|faces|man|men|woman|women|girl|boy|kid|child|baby|people|person|figure|crowd|silhouette|logo|font|letters|lettering|text|written|graphic|abstract|pattern|shape|sky|sea|ocean|beach|water|car|house|city|street|night|sunset|flower|flowers|animal|dog|cat|horse|bird|blurry|grainy|faded|vintage photo|minimal|bright|dark|neon|pastel|gradient|colou?rs?|colou?rful|red|orange|yellow|green|blue|purple|pink|brown|black|white|grey|gray|gold|silver|teal|monochrome|sepia)\b/;
   const META_CUE = /\b(title|titled|called|named|word|words|name|artist|artists|band|singer|rapper|album name|song name|track name|starts? with|begins? with|letter|spell\w*)\b/;
@@ -100,7 +102,7 @@
     const now = opts.now ? new Date(opts.now) : new Date();
     const thisYear = now.getUTCFullYear();
     const playlists = (opts.playlists || []).filter(p => p && p.length >= 3);
-    const clues = { visual: '', colors: [], mono: false, added: null, released: null, words: [], initials: [], shape: null, playlist: null, wantsPlaylist: false, ignored: [] };
+    const clues = { visual: '', colors: [], mono: false, added: null, released: null, played: null, heavy: false, words: [], initials: [], shape: null, playlist: null, wantsPlaylist: false, ignored: [] };
     let q = String(input || '').replace(/\s+/g, ' ').trim();
     if (!q) return clues;
     // quoted words are always text clues
@@ -111,9 +113,10 @@
     const clauses = q.split(/(?<=[.!?;])\s+|[;\n]|,\s*|\s+-\s+/).map(s => s.trim()).filter(Boolean);
     for (const raw of clauses) {
       let c = ' ' + raw.toLowerCase().replace(/[’]/g, "'").replace(/[!?.]+$/, '') + ' ';
-      const hadAdded = ADDED_CUE.test(c), hadRelease = RELEASE_CUE.test(c);
+      const hadAdded = ADDED_CUE.test(c), hadRelease = RELEASE_CUE.test(c), hadListen = LISTEN_CUE.test(c) && !hadAdded;
       let used = false;
-      const target = (year) => hadAdded ? 'added' : hadRelease ? 'released' : (year >= 2009 ? 'added' : 'released');
+      const target = (year) => hadAdded ? 'added' : hadListen && year >= 2008 ? 'played' : hadRelease ? 'released' : (year >= 2009 ? 'added' : 'released');
+      if (HEAVY_CUE.test(c) && (hadListen || /\b(played|listened)\b/.test(c))) { clues.heavy = true; used = true; c = c.replace(HEAVY_CUE, ' '); }
       const put = (kind, r) => { clues[kind] = intersect(clues[kind], r); used = true; };
 
       // decades: 80s, '80s, 1980s, early 90s, the eighties
@@ -123,16 +126,16 @@
         else { const dd = +d; start = cent ? +(cent + d + '0') : (dd >= 5 ? 1900 + dd * 10 : 2000 + dd * 10); }
         let from = utc(start), to = endOf(start + 9, 11);
         if (qual === 'early') to = endOf(start + 4, 11); else if (qual === 'late') from = utc(start + 5); else if (qual === 'mid') { from = utc(start + 3); to = endOf(start + 6, 11); }
-        put(hadAdded && start >= 2000 ? 'added' : 'released', { from, to }); return ' ';
+        put(hadAdded && start >= 2000 ? 'added' : hadListen && start >= 2000 ? 'played' : 'released', { from, to }); return ' ';
       });
       // relative times
       c = c.replace(/\b(last|this) (year|summer|spring|fall|autumn|winter)\b/g, (m, w, unit) => {
         const y = w === 'last' ? (unit === 'year' ? thisYear - 1 : (SEASON[unit][0] > now.getUTCMonth() ? thisYear - 1 : thisYear)) : thisYear;
-        put('added', phraseRange('', unit === 'year' ? '' : unit, y)); return ' ';
+        put(hadListen ? 'played' : 'added', phraseRange('', unit === 'year' ? '' : unit, y)); return ' ';
       });
       c = c.replace(/\b(a|one|two|three|four|five|a couple|a few|\d+) years? ago\b/g, (m, n) => {
         const k = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, 'a couple': 2, 'a few': 3 }[n] ?? +n;
-        const y = thisYear - k; put('added', { from: utc(y - (n === 'a few' ? 1 : 0)), to: endOf(y + (n === 'a few' || n === 'a couple' ? 1 : 0), 11) }); return ' ';
+        const y = thisYear - k; put(hadListen ? 'played' : 'added', { from: utc(y - (n === 'a few' ? 1 : 0)), to: endOf(y + (n === 'a few' || n === 'a couple' ? 1 : 0), 11) }); return ' ';
       });
       c = c.replace(/\b(recently|lately|the other day|last month|a few weeks ago)\b/g, () => { put('added', { from: now.getTime() - 120 * DAY, to: now.getTime() }); return ' '; });
       // explicit dates with an optional before/after/between/around
@@ -188,7 +191,7 @@
       // what's left: is it about the picture?
       let rest = c.replace(/\(q\)/g, ' ').replace(/\s+/g, ' ').trim();
       const isVisual = VISUAL_CUE.test(rest) && !(/\b(artist|band|singer|rapper)\b/.test(rest) && !/\b(cover|image|photo|picture|art|background)\b/.test(rest));
-      const isMeta = META_CUE.test(c) || hadAdded || hadRelease;
+      const isMeta = META_CUE.test(c) || hadAdded || hadRelease || hadListen || clues.heavy;
       const onlyClause = clauses.length === 1;
       const restWords = rest.replace(/\b(both|very|really|short|long|and|or|maybe|like|kind of|pretty|quite|super|i think)\b/g, '').trim();
       if (isVisual || (!isMeta && !used && onlyClause && restWords.split(' ').length >= 2)) {
@@ -252,7 +255,7 @@
     if (sh.initials) { n++; if (w.some(x => x.length <= 2) || /^([a-z]\.){2,}/i.test(name)) s += 1; }
     return n ? s / n : 0;
   }
-  const W = { visual: 1, color: 1.6, mono: 1.2, added: 1.4, released: 1.1, word: 3, wordAlbum: 1.6, artistFriend: 1.0, initial: 1.0, shape: 1.0, playlist: 0.6, playlistNamed: 2.5 };
+  const W = { played: 1.5, visual: 1, color: 1.6, mono: 1.2, added: 1.4, released: 1.1, word: 3, wordAlbum: 1.6, artistFriend: 1.0, initial: 1.0, shape: 1.0, playlist: 0.6, playlistNamed: 2.5 };
 
   // tracks: [{id,name,artist,album,img,added,rel,lists:[names]}]; ctx: {coverEmb: Map img->Float32Array, coverColor: Map img->palette, vec, siblings: Map albumKey->string}
   function rank(tracks, clues, ctx) {
@@ -263,7 +266,7 @@
       for (const [k, e] of ctx.coverEmb) { const v = dot(e, ctx.vec); sims.set(k, v); s += v; s2 += v * v; n++; }
       if (n) { const m = s / n; vis = { sims, m, sd: Math.sqrt(Math.max(s2 / n - m * m, 1e-6)) }; }
     }
-    const active = !!(vis || clues.colors.length || clues.mono || clues.added || clues.released || clues.words.length || clues.initials.length || clues.shape || clues.wantsPlaylist || clues.playlist);
+    const active = !!(vis || clues.colors.length || clues.mono || clues.added || clues.released || clues.played || clues.heavy || clues.words.length || clues.initials.length || clues.shape || clues.wantsPlaylist || clues.playlist);
     if (!active) return null;
     // words matched in titles -> boost the same artist's other songs
     const friendArtists = new Map();
@@ -277,6 +280,13 @@
       for (const c of clues.colors) { const cs = colorScore(pal, c); sc += W.color * cs; if (cs > 0.45) why.push(['color', c[0].toUpperCase() + c.slice(1)]); }
       if (clues.mono) { const ms = monoScore(pal); sc += W.mono * (ms - 0.4) * 2; if (ms > 0.75) why.push(['color', 'Black and white']); }
       if (clues.added) { const f = rangeFit(t.added, clues.added, 150); if (f != null) { sc += W.added * f; if (f === 1) why.push(['date', 'Saved ' + fmtMonth(t.added)]); } }
+      if (clues.played) {
+        if (ctx.hasHistory) {
+          const n = t.h ? playsIn(t.h, clues.played) : 0;
+          if (n > 0) { sc += W.played * (1 + Math.min(0.6, Math.log2(n) / 8)); why.push(['date', `Played ${n}× then`]); } else sc -= W.played * (t.h ? 0.5 : 0.3);
+        } else { const f = rangeFit(t.added, clues.played, 200); if (f != null) { sc += W.added * 0.8 * f; if (f === 1) why.push(['date', 'Saved ' + fmtMonth(t.added)]); } }
+      }
+      if (clues.heavy && t.h) { const b = Math.min(1.5, Math.log2(1 + t.h.p) / 4); sc += b; if (t.h.p >= 15) why.push(['date', `Played ${t.h.p}×`]); }
       if (clues.released) { const f = rangeFit(t.rel, clues.released, 1100); if (f != null) { sc += W.released * f; if (f === 1) why.push(['date', 'Released ' + new Date(t.rel).getUTCFullYear()]); } }
       for (const w of clues.words) {
         const fields = w.field === 'title' ? [['title', t.name, W.word]] : w.field === 'artist' ? [['artist', t.artist, W.word]] : w.field === 'album' ? [['album', t.album, W.word]] : [['title', t.name, W.word], ['artist', t.artist, W.word * 0.9], ['album', t.album, W.word * 0.8]];
@@ -301,6 +311,129 @@
     return out;
   }
 
-  const Core = { norm, tokens, lev, matchTerm, parseQuery, parseDateMs, fmtMonth, fmtRange, intersect, hsl, colorScore, monoScore, COLORS, rank, nameShapeFit, DAY };
+  function playsIn(h, r) {
+    let n = 0; const a = r.from ?? -Infinity, b = r.to ?? Infinity;
+    for (const k in h.m) { const ms = Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, 15); if (ms >= a - 15 * DAY && ms <= b + 15 * DAY) n += h.m[k]; }
+    return n;
+  }
+
+  // ---------- listening history ----------
+  // Extended history rows: {ts, ms_played, spotify_track_uri, master_metadata_track_name, master_metadata_album_artist_name, reason_end, skipped}
+  // Basic history rows:    {endTime, msPlayed, trackName, artistName}
+  function historyKind(rows) {
+    const r = Array.isArray(rows) && rows.find(x => x && typeof x === 'object');
+    if (!r) return null;
+    if ('ms_played' in r && 'ts' in r) return 'extended';
+    if ('msPlayed' in r && 'endTime' in r) return 'basic';
+    return null;
+  }
+  function addHistory(agg, rows) { // agg: {byUri:{}, byName:{}, first, last, n}
+    const kind = historyKind(rows); if (!kind) return 0;
+    let n = 0;
+    for (const r of rows) {
+      const ms = kind === 'extended' ? r.ms_played : r.msPlayed;
+      const name = kind === 'extended' ? r.master_metadata_track_name : r.trackName;
+      const artist = kind === 'extended' ? r.master_metadata_album_artist_name : r.artistName;
+      if (!name) continue; // podcasts, videos, missing metadata
+      const when = parseDateMs(kind === 'extended' ? r.ts : String(r.endTime).replace(' ', 'T'));
+      if (when == null) continue;
+      const full = ms >= 30000;
+      const skip = kind === 'extended' ? (r.skipped === true || (ms < 30000 && /fwdbtn|backbtn/.test(r.reason_end || ''))) : ms < 10000;
+      const uri = kind === 'extended' ? r.spotify_track_uri : null;
+      const key = uri || ('n:' + norm(name) + '|' + norm(artist));
+      const h = (uri ? agg.byUri : agg.byName)[key] || ((uri ? agg.byUri : agg.byName)[key] = { p: 0, s: 0, f: when, l: when, m: {} });
+      if (uri) agg.byName['n:' + norm(name) + '|' + norm(artist)] = h;
+      if (full) { h.p++; const mk = new Date(when).toISOString().slice(0, 7); h.m[mk] = (h.m[mk] || 0) + 1; }
+      if (skip) h.s++;
+      if (when < h.f) h.f = when; if (when > h.l && (full || skip)) h.l = when;
+      agg.first = Math.min(agg.first ?? when, when); agg.last = Math.max(agg.last ?? when, when); n++;
+    }
+    agg.n = (agg.n || 0) + n;
+    return n;
+  }
+  const historyFor = (agg, t) => agg && ((t.id && agg.byUri[t.id]) || agg.byName['n:' + norm(t.name) + '|' + norm((t.artist || '').split(',')[0])]) || null;
+
+  // ---------- clean-up analysis ----------
+  const LIKED = 'Liked Songs', SAVED = 'Saved albums';
+  const cleanTitle = s => norm(String(s || '').replace(/\s*[-–(\[]\s*((\d{4} )?(digital(ly)? )?remaster(ed)?( \d{4})?( version)?|mono( version)?|stereo( version)?|album version|deluxe( edition)?|bonus track|explicit|clean)\s*[)\]]?/gi, ''));
+  function analyze(tracks, lists, opts = {}) {
+    const now = opts.now ?? Date.now(), out = { albums: [], dupes: [], inPlaylist: [], skipped: [], stale: [], playlists: [] };
+    const liked = tracks.filter(t => t.lists.includes(LIKED) && !t.isAlbum);
+    const others = t => t.lists.filter(l => l !== LIKED && l !== SAVED);
+    const plays = t => (t.h ? t.h.p : 0);
+    // whole albums liked at once
+    const byAlbum = new Map();
+    for (const t of liked) { const a = t.adds && t.adds[LIKED]; if (a == null) continue; if (!byAlbum.has(t.albumKey)) byAlbum.set(t.albumKey, []); byAlbum.get(t.albumKey).push(t); }
+    for (const [key, g] of byAlbum) {
+      if (g.length < 4) continue;
+      g.sort((a, b) => a.adds[LIKED] - b.adds[LIKED]);
+      let run = [g[0]];
+      const flush = () => {
+        if (run.length >= 4) {
+          const keep = t => others(t).length > 0 || plays(t) >= 5;
+          out.albums.push({ key: key + '@' + run[0].adds[LIKED], album: run[0].album, artist: run[0].artist, img: run[0].img, when: run[0].adds[LIKED], tracks: run.map(t => ({ t, remove: !keep(t), reason: others(t).length ? 'in ' + others(t).slice(0, 2).join(', ') : plays(t) >= 5 ? `played ${plays(t)}×` : '' })) });
+        }
+      };
+      for (let i = 1; i < g.length; i++) { if (g[i].adds[LIKED] - g[i - 1].adds[LIKED] <= 3 * 60e3) run.push(g[i]); else { flush(); run = [g[i]]; } }
+      flush();
+    }
+    out.albums.sort((a, b) => b.tracks.length - a.tracks.length);
+    // duplicate versions in liked songs
+    const byKey = new Map();
+    for (const t of liked) { const k = cleanTitle(t.name) + '|' + norm((t.artist || '').split(',')[0]); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(t); }
+    for (const g of byKey.values()) {
+      if (g.length < 2) continue;
+      const ranked = g.slice().sort((a, b) => plays(b) - plays(a) || others(b).length - others(a).length || (a.adds[LIKED] ?? 0) - (b.adds[LIKED] ?? 0));
+      out.dupes.push({ key: ranked[0].id, keep: ranked[0], tracks: ranked.slice(1).map(t => ({ t, remove: true })) });
+    }
+    // duplicates inside playlists
+    for (const [name, meta] of Object.entries(lists)) {
+      if (name === LIKED || name === SAVED) continue;
+      const inList = tracks.filter(t => t.lists.includes(name));
+      const same = inList.filter(t => (t.dup && t.dup[name] > 1));
+      const ver = new Map(); for (const t of inList) { const k = cleanTitle(t.name) + '|' + norm((t.artist || '').split(',')[0]); if (!ver.has(k)) ver.set(k, []); ver.get(k).push(t); }
+      const versions = [...ver.values()].filter(g => g.length > 1);
+      if (same.length || versions.length) out.inPlaylist.push({ key: 'pl:' + name, list: name, copies: same.map(t => ({ t, n: t.dup[name], remove: true })), versions: versions.map(g => ({ keep: g[0], tracks: g.slice(1).map(t => ({ t, remove: true })) })) });
+    }
+    // listening-based
+    if (opts.hasHistory) {
+      const histStart = opts.historyFirst ?? 0;
+      for (const t of liked) {
+        const h = t.h;
+        if (h && h.p + h.s >= 5 && h.s / (h.p + h.s) >= 0.6) out.skipped.push({ t, remove: others(t).length === 0, note: `skipped ${h.s} of ${h.p + h.s} plays` });
+        else {
+          const since = h ? h.l : null, saved = t.adds[LIKED];
+          const yearsAgo = since != null ? (now - since) / (365 * DAY) : null;
+          if (since != null && yearsAgo >= 3) out.stale.push({ t, remove: false, note: `last played ${fmtMonth(since)}` });
+          else if (!h && saved != null && saved > histStart && (now - saved) / (365 * DAY) >= 2) out.stale.push({ t, remove: false, note: `never played since you saved it in ${fmtMonth(saved)}` });
+        }
+      }
+      out.skipped.sort((a, b) => b.t.h.s - a.t.h.s);
+      out.stale.sort((a, b) => (a.t.h ? a.t.h.l : 0) - (b.t.h ? b.t.h.l : 0));
+    }
+    // playlists
+    const sets = {};
+    for (const name of Object.keys(lists)) if (name !== LIKED && name !== SAVED) sets[name] = new Set(tracks.filter(t => t.lists.includes(name)).map(t => t.id));
+    for (const [name, meta] of Object.entries(lists)) {
+      if (name === LIKED || name === SAVED) continue;
+      const n = sets[name].size, last = meta.last;
+      const yrs = last != null ? (now - last) / (365 * DAY) : null;
+      if (n === 0) out.playlists.push({ key: 'del:' + name, list: name, kind: 'empty', note: 'empty', remove: true });
+      else if (n <= 3) out.playlists.push({ key: 'del:' + name, list: name, kind: 'tiny', note: `only ${n} song${n > 1 ? 's' : ''}`, remove: false });
+      else if (yrs != null && yrs >= 3) out.playlists.push({ key: 'del:' + name, list: name, kind: 'stale', note: `${n} songs, nothing added since ${fmtMonth(last)}`, remove: false });
+    }
+    const names = Object.keys(sets).filter(n => sets[n].size >= 5);
+    for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+      const A = sets[names[i]], B = sets[names[j]]; let inter = 0; for (const x of A) if (B.has(x)) inter++;
+      const small = Math.min(A.size, B.size), jac = inter / (A.size + B.size - inter);
+      if (jac >= 0.6 || inter / small >= 0.9) {
+        const [into, from] = A.size >= B.size ? [names[i], names[j]] : [names[j], names[i]];
+        out.playlists.push({ key: 'merge:' + from + '>' + into, list: from, into, kind: 'overlap', note: `${Math.round(inter / small * 100)}% of “${from}” is already in “${into}”`, remove: false });
+      }
+    }
+    return out;
+  }
+
+  const Core = { norm, tokens, lev, matchTerm, parseQuery, parseDateMs, fmtMonth, fmtRange, intersect, hsl, colorScore, monoScore, COLORS, rank, nameShapeFit, DAY, playsIn, historyKind, addHistory, historyFor, cleanTitle, analyze };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof self !== 'undefined' ? self : this);
