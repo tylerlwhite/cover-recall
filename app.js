@@ -47,6 +47,7 @@ const listName = fn => { const b = fn.split('/').pop().replace(/\.(csv|json)$/i,
 const col = (fields, ...pats) => { for (const p of pats) { const f = fields.find(f => p.test(f)); if (f) return f; } return null; };
 
 function rowsFromCsv(text, list) {
+  text = text.replace(/^\uFEFF/, '');
   const p = Papa.parse(text, { header: true, skipEmptyLines: true });
   const F = p.meta.fields || [];
   const cUri = col(F, /^track uri$/i, /track.?uri/i, /^uri$/i, /spotify.?uri/i);
@@ -57,8 +58,9 @@ function rowsFromCsv(text, list) {
   const cAUri = col(F, /^album uri$/i);
   const cAdd = col(F, /^added at$/i, /added/i, /date/i);
   const cRel = col(F, /release date/i, /release/i, /year/i);
+  const cGen = col(F, /^genres?$/i);
   if (!cUri && !cImg && !cAUri) return null;
-  return p.data.map(r => ({ list, name: cName ? r[cName] : '', artist: cArt ? String(r[cArt] || '').replace(/\s*;\s*/g, ', ') : '', album: cAlb ? r[cAlb] : '', img: cImg ? r[cImg] : '', uri: cUri ? r[cUri] : '', albumUri: cAUri ? r[cAUri] : '', added: cAdd ? r[cAdd] : '', rel: cRel ? r[cRel] : '' }));
+  return p.data.map(r => ({ list, name: cName ? r[cName] : '', artist: cArt ? String(r[cArt] || '').replace(/\s*;\s*/g, ', ') : '', album: cAlb ? r[cAlb] : '', img: cImg ? r[cImg] : '', uri: cUri ? r[cUri] : '', albumUri: cAUri ? r[cAUri] : '', added: cAdd ? r[cAdd] : '', rel: cRel ? r[cRel] : '', genres: cGen ? r[cGen] : '' }));
 }
 function rowsFromJson(text, list) {
   let j; try { j = JSON.parse(text); } catch { return null; }
@@ -97,27 +99,52 @@ async function readFile(f) {
   if (!r) throw new Error(`${f.name} doesn't look like a Spotify export.`);
   return r;
 }
-async function fillMissingArt(rows) {
+// Cover art for exports without an image column: Spotify's public oEmbed endpoint, one album at a time,
+// paced gently and resumable. Songs stay searchable by text and dates while their covers arrive.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let art = { running: false, done: 0, total: 0, paused: 0 };
+async function fetchArt() {
+  if (art.running) return;
+  const cache = (await kvGet('oembed')) || {};
   const need = new Map();
-  for (const r of rows) if (!r.img && spotifyUrl(r.uri, 'track')) { const k = C.norm(r.artist + '|' + r.album); if (!need.has(k)) need.set(k, []); need.get(k).push(r); }
-  if (!need.size) return;
-  const cache = (await kvGet('oembed')) || {}; const keys = [...need.keys()]; let done = 0;
-  const work = async () => {
+  for (const t of tracks) if (!t.img && t.url && t.url.includes('/track/')) {
+    if (cache[t.albumKey]) { t.img = small(cache[t.albumKey]); continue; }
+    if (cache[t.albumKey] === null) continue;
+    if (!need.has(t.albumKey)) need.set(t.albumKey, []); need.get(t.albumKey).push(t);
+  }
+  if (!need.size) { updateStatus(); return; }
+  art = { running: true, done: 0, total: need.size, paused: 0 };
+  const keys = [...need.keys()]; let n = 0;
+  const one = async k => {
+    const g = need.get(k); let img;
+    for (let attempt = 0; attempt < 5 && img === undefined; attempt++) {
+      try {
+        const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(g[0].url));
+        if (r.status === 404 || r.status === 400) { img = null; break; }
+        if (!r.ok) throw new Error(r.status);
+        img = (await r.json()).thumbnail_url || null;
+      } catch { // usually Spotify asking us to slow down (it answers without CORS headers, so it looks like a network error)
+        art.paused = Date.now() + 20000 * (attempt + 1); updateStatus(); await sleep(20000 * (attempt + 1)); art.paused = 0;
+      }
+    }
+    if (img !== undefined) cache[k] = img;
+    if (img) for (const t of g) t.img = small(img);
+    art.done++;
+  };
+  const lane = async () => {
     while (keys.length) {
-      const k = keys.shift(), g = need.get(k); let img = cache[k];
-      if (!img) { try { const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(spotifyUrl(g[0].uri, 'track'))); if (r.ok) img = (await r.json()).thumbnail_url || ''; } catch {} if (img) cache[k] = img; }
-      for (const r of g) r.img = img || '';
-      if (++done % 10 === 0) showProg('Finding cover art…', done / need.size, `${done} of ${need.size} albums`);
+      await one(keys.shift()); await sleep(300);
+      if (++n % 40 === 0) { await kvSet('oembed', cache); await saveTracks(); indexCovers(); updateStatus(); render(); }
     }
   };
-  showProg('Finding cover art…', 0, `${need.size} albums`);
-  await Promise.all([work(), work(), work(), work()]);
-  await kvSet('oembed', cache);
+  await Promise.all([lane(), lane()]);
+  await kvSet('oembed', cache); await saveTracks();
+  art.running = false; indexCovers(); updateStatus(); render();
 }
 function mergeRows(rows) {
   let added = 0; const seenIn = new Map();
   for (const r of rows) {
-    const img = small(r.img); if (!img) continue;
+    const img = small(r.img) || null;
     const isAlbum = !r.uri && r.albumUri;
     const id = r.uri || r.albumUri || C.norm(r.name + '|' + r.artist + '|' + r.album);
     let t = byId.get(id);
@@ -131,6 +158,8 @@ function mergeRows(rows) {
     if (r.list && !t.lists.includes(r.list)) t.lists.push(r.list);
     if (a != null) { t.adds[r.list] = Math.min(t.adds[r.list] ?? Infinity, a); t.added = Math.min(t.added ?? Infinity, a); }
     if (t.rel == null) t.rel = C.parseDateMs(r.rel);
+    if (!t.img && img) t.img = img;
+    if (r.genres && !t.genres) t.genres = r.genres;
   }
   return added;
 }
@@ -145,16 +174,16 @@ async function handleFiles(files) {
     for (const f of files) rows = rows.concat(await readFile(f));
     if (historyAdded) { await kvSet('history', history); }
     if (!rows.length && !historyAdded) throw new Error('No songs found in that file.');
-    if (rows.length) await fillMissingArt(rows);
-    const noArt = rows.filter(r => !small(r.img)).length;
     const n = mergeRows(rows);
+    const noArt = tracks.filter(t => !t.img).length;
     attachHistory();
     if (!tracks.length) { hideProg(); showProg(historyAdded ? `Listening history loaded (${historyAdded.toLocaleString()} plays). Now add your library export from Exportify.` : 'None of those songs had cover art I could find.', 0, ''); return; }
     await saveTracks();
     showApp(); indexCovers();
     const matched = history ? tracks.filter(t => t.h).length : 0;
-    note([rows.length ? `Read ${rows.length.toLocaleString()} rows.` : '', n ? `Added ${n.toLocaleString()} new songs.` : rows.length ? 'Those songs were already in your library.' : '', noArt ? `${noArt.toLocaleString()} had no cover art and were skipped.` : '', historyAdded ? `Listening history: ${historyAdded.toLocaleString()} plays, matched to ${matched.toLocaleString()} songs in your library.` : ''].filter(Boolean).join(' '));
+    note([rows.length ? `Read ${rows.length.toLocaleString()} rows.` : '', n ? `Added ${n.toLocaleString()} new songs.` : rows.length ? 'Those songs were already in your library.' : '', noArt ? `Your export has no cover images, so I'm fetching ${noArt.toLocaleString()} songs' covers from Spotify in the background. Words, dates and names work right away.` : '', historyAdded ? `Listening history: ${historyAdded.toLocaleString()} plays, matched to ${matched.toLocaleString()} songs in your library.` : ''].filter(Boolean).join(' '));
     window.dispatchEvent(new Event('cr:library'));
+    fetchArt();
   } catch (e) { console.error(e); showProg(e.message || String(e), 0, 'Try the zip from Exportify\'s "Export All" button.'); }
 }
 
@@ -182,7 +211,7 @@ function getWorker() {
 }
 const embedText = text => new Promise((res, rej) => { const id = ++textId; textWait.set(id, { res, rej }); getWorker().postMessage({ type: 'text', id, text }); });
 function indexCovers() {
-  const imgs = [...new Set(tracks.map(t => t.img))].filter(k => !coverEmb.has(k) && !coverFail.has(k) && !queued.has(k));
+  const imgs = [...new Set(tracks.map(t => t.img))].filter(k => k && !coverEmb.has(k) && !coverFail.has(k) && !queued.has(k));
   if (!imgs.length) { getWorker(); updateStatus(); return; }
   imgs.forEach(k => queued.add(k));
   if (!pending) { total = 0; doneN = 0; }
@@ -191,14 +220,17 @@ function indexCovers() {
   if (!modelReady) showProg('Loading the image model…', 0, '');
 }
 function updateStatus() {
-  const covers = new Set(tracks.map(t => t.img)).size, ready = [...new Set(tracks.map(t => t.img))].filter(k => coverEmb.has(k)).length;
+  const imgSet = new Set(tracks.map(t => t.img).filter(Boolean)), covers = imgSet.size, ready = [...imgSet].filter(k => coverEmb.has(k)).length, noArt = tracks.filter(t => !t.img).length;
   const lists = new Set(tracks.flatMap(t => t.lists));
-  $('stat').innerHTML = tracks.length ? `${tracks.length.toLocaleString()} songs · ${lists.size} lists<br>${ready.toLocaleString()} of ${covers.toLocaleString()} covers ready` : '';
+  $('stat').innerHTML = tracks.length ? `${tracks.length.toLocaleString()} songs · ${lists.size} lists<br>${ready.toLocaleString()} of ${covers.toLocaleString()} covers ready${noArt ? ` · ${noArt.toLocaleString()} songs waiting for art` : ''}` : '';
   $('libText').textContent = tracks.length ? `${tracks.length.toLocaleString()} songs and albums from ${lists.size} lists (${[...lists].slice(0, 4).join(', ')}${lists.size > 4 ? '…' : ''}). Add another export any time: duplicates are merged.` : '';
   if (!modelReady && pending) return;
-  if (pending > 0) {
-    const el = (performance.now() - startT) / 1000, rate = doneN / Math.max(el, 1), eta = rate > 0 ? Math.ceil(pending / rate / 60) : null;
-    showProg(`Looking at your covers: ${doneN.toLocaleString()} of ${total.toLocaleString()}`, doneN / total, (eta ? `About ${eta} min left. ` : '') + 'You can search already; cover matches improve as it goes. Keep this tab open.');
+  if (pending > 0 || art.running) {
+    const left = art.running ? art.total - art.done : 0, all = covers + left;
+    const el = (performance.now() - startT) / 1000, rate = doneN / Math.max(el, 1);
+    const mins = Math.ceil(Math.max(left * 0.3, rate > 0 ? (all - ready) / rate : 0) / 60);
+    showProg(`Getting your covers ready: ${ready.toLocaleString()} of ${all.toLocaleString()}`, all ? ready / all : 0,
+      `About ${mins} min left${art.paused ? ' (Spotify asked me to slow down for a moment)' : ''}. Search by words, dates and names works now; cover matching gets better as it goes. Keep this tab open.`);
   } else if (!tlRunning) hideProg();
 }
 
@@ -280,7 +312,7 @@ function render() {
   if (simImg) {
     const e = coverEmb.get(simImg);
     const seen = new Set();
-    list = tracks.filter(t => coverEmb.has(t.img)).map(t => ({ t, sc: dotp(coverEmb.get(t.img), e), why: [] }))
+    list = tracks.filter(t => t.img && coverEmb.has(t.img)).map(t => ({ t, sc: dotp(coverEmb.get(t.img), e), why: [] }))
       .sort((a, b) => b.sc - a.sc).filter(x => !seen.has(x.t.img) && seen.add(x.t.img));
     ranked = list;
   } else {
@@ -294,13 +326,13 @@ function render() {
     const saved = t.added != null ? 'Saved ' + C.fmtMonth(t.added) : '';
     const where = [t.lists.includes('Liked Songs') ? 'Liked' : '', ...lists].filter(Boolean).join(', ');
     const playInfo = t.h ? `Played ${t.h.p}×${t.h.p ? ', last ' + C.fmtMonth(t.h.l) : ''}${t.h.s >= 3 ? `, skipped ${t.h.s}×` : ''}` : (history ? 'Never played' : '');
-    return `<div class="card"><a class="cover" href="${esc(t.url || t.albumUrl || '#')}" target="_blank" rel="noopener" title="Open in Spotify"><img loading="lazy" src="${esc(t.img)}" alt="Cover of ${esc(t.album)}">${ranked && i < 3 ? `<span class="rk">${i + 1}</span>` : ''}</a>
+    return `<div class="card"><a class="cover" href="${esc(t.url || t.albumUrl || '#')}" target="_blank" rel="noopener" title="Open in Spotify">${t.img ? `<img loading="lazy" src="${esc(t.img)}" alt="Cover of ${esc(t.album)}">` : `<span class="noart">${esc((t.album || t.name || '?').slice(0, 1))}</span>`}${ranked && i < 3 ? `<span class="rk">${i + 1}</span>` : ''}</a>
       <div class="meta"><b title="${esc(t.name)}">${esc(t.name)}</b><span title="${esc(t.artist)}">${esc(t.artist)}</span><span title="${esc(t.album)}">${t.isAlbum ? 'Album' : esc(t.album)}${year ? ' · ' + year : ''}</span><small title="${esc(where)}">${esc([saved, where].filter(Boolean).join(' · '))}</small>${playInfo ? `<small>${esc(playInfo)}</small>` : ''}</div>
       ${x.why && x.why.length ? `<div class="why">${x.why.slice(0, 5).map(w => `<i>${esc(w[1])}</i>`).join('')}</div>` : ''}
       ${coverEmb.has(t.img) ? `<button class="chip sim" type="button" data-sim="${esc(t.img)}">More covers like this</button>` : ''}</div>`;
   }).join('');
   $('moreBtn').classList.toggle('hide', list.length <= shown);
-  const n = $('note'), ready = coverEmb.size, covers = new Set(tracks.map(t => t.img)).size;
+  const n = $('note'), ready = coverEmb.size, covers = new Set(tracks.map(t => t.img).filter(Boolean)).size;
   if (simImg) { const t = tracks.find(t => t.img === simImg); n.innerHTML = `Covers that look like <b>${esc(t?.album)}</b>. <button class="chip" type="button" id="unsim">Back to my search</button>`; }
   else if (!ranked) n.textContent = 'Your most recently saved songs. Describe what you remember above.';
   else n.textContent = (clues.visual && ready < covers ? `Cover matching has looked at ${ready.toLocaleString()} of ${covers.toLocaleString()} covers so far. ` : '') + 'Best matches first. No luck? Remove a clue you\'re unsure of, or describe the cover differently.';
@@ -406,6 +438,7 @@ $('clear').addEventListener('click', async () => {
     for (const [k, v] of embs) { coverEmb.set(k, v.emb); coverColor.set(k, v.color); }
     showApp(); indexCovers();
     window.dispatchEvent(new Event('cr:library'));
+    fetchArt();
   }
 })();
 

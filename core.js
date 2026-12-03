@@ -255,7 +255,7 @@
     if (sh.initials) { n++; if (w.some(x => x.length <= 2) || /^([a-z]\.){2,}/i.test(name)) s += 1; }
     return n ? s / n : 0;
   }
-  const W = { played: 1.5, visual: 1, color: 1.6, mono: 1.2, added: 1.4, released: 1.1, word: 3, wordAlbum: 1.6, artistFriend: 1.0, initial: 1.0, shape: 1.0, playlist: 0.6, playlistNamed: 2.5 };
+  const W = { played: 1.5, visual: 1, color: 1.6, mono: 1.2, added: 1.4, released: 1.1, word: 3, wordAlbum: 1.6, artistFriend: 1.0, initial: 1.0, shape: 0.7, playlist: 0.6, playlistNamed: 2.5 };
 
   // tracks: [{id,name,artist,album,img,added,rel,lists:[names]}]; ctx: {coverEmb: Map img->Float32Array, coverColor: Map img->palette, vec, siblings: Map albumKey->string}
   function rank(tracks, clues, ctx) {
@@ -289,10 +289,10 @@
       if (clues.heavy && t.h) { const b = Math.min(1.5, Math.log2(1 + t.h.p) / 4); sc += b; if (t.h.p >= 15) why.push(['date', `Played ${t.h.p}×`]); }
       if (clues.released) { const f = rangeFit(t.rel, clues.released, 1100); if (f != null) { sc += W.released * f; if (f === 1) why.push(['date', 'Released ' + new Date(t.rel).getUTCFullYear()]); } }
       for (const w of clues.words) {
-        const fields = w.field === 'title' ? [['title', t.name, W.word]] : w.field === 'artist' ? [['artist', t.artist, W.word]] : w.field === 'album' ? [['album', t.album, W.word]] : [['title', t.name, W.word], ['artist', t.artist, W.word * 0.9], ['album', t.album, W.word * 0.8]];
+        const fields = w.field === 'title' ? [['title', t.name, W.word]] : w.field === 'artist' ? [['artist', t.artist, W.word]] : w.field === 'album' ? [['album', t.album, W.word]] : [['title', t.name, W.word], ['artist', t.artist, W.word * 0.9], ['album', t.album, W.word * 0.8], ['genre', t.genres, W.word * 0.5]];
         if (w.field !== 'artist') fields.push(['album', t.album, W.wordAlbum]);
         let best = 0, bestWhy = null;
-        for (const [f, text, wt] of fields) { const m = matchTerm(w.term, text) * wt; if (m > best) { best = m; bestWhy = [`“${w.term}” in ${f === 'title' ? 'title' : f === 'artist' ? 'artist' : 'album name'}`]; } }
+        for (const [f, text, wt] of fields) { const m = matchTerm(w.term, text) * wt; if (m > best) { best = m; bestWhy = [f === 'genre' ? `Genre: ${w.term}` : `“${w.term}” in ${f === 'title' ? 'title' : f === 'artist' ? 'artist' : 'album name'}`]; } }
         const sib = ctx.siblings && ctx.siblings.get(t.albumKey);
         if (sib && w.field !== 'artist') { const m = matchTerm(w.term, sib) * W.wordAlbum * 1.2; if (m > best) { best = m; bestWhy = [`“${w.term}” is another song on this album`]; } }
         if (!best && friendArtists.size) { for (const a of t.artist.split(/,\s*/)) if (friendArtists.get(norm(a)) === w.term) { best = W.artistFriend; bestWhy = [`Same artist as a “${w.term}” song`]; break; } }

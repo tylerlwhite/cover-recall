@@ -41,7 +41,7 @@ function plan() {
 }
 
 // ---------- render ----------
-const thumb = t => `<img src="${esc(t.img)}" alt="" loading="lazy">`;
+const thumb = t => t.img ? `<img src="${esc(t.img)}" alt="" loading="lazy">` : `<span class="pli">♪</span>`;
 const trackLine = (t, extra = '') => `<span class="tl">${thumb(t)}<span><b>${esc(t.name)}</b><small>${esc(t.artist)} · ${esc(t.album)}${extra ? ' · ' + esc(extra) : ''}</small></span></span>`;
 const cb = (id, on, label) => `<label class="ck"><input type="checkbox" data-k="${esc(id)}" ${on ? 'checked' : ''}><span class="sr">${esc(label)}</span></label>`;
 function section(key, title, intro, body, n, picked) {
